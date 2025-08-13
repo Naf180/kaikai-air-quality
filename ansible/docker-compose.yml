@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  sensor-analysis:
+    # Image construite et poussée via GitLab CI (ou Docker Hub)
+    image: registry.gitlab.com/knaffiou96/kaikai-sensor-analysis:latest
+    # OU : si tu utilises Docker Hub
+    # image: knaffiou96/kaikai-sensor-analysis:latest
+
+    # Nom du conteneur
+    container_name: sensor-analysis
+
+    # Empêche le redémarrage automatique ici (le cron gère l'exécution)
+    restart: "no"
+
+    # Montage du volume pour les données CSV
+    volumes:
+      - /data/sensor-csv:/app/data
+
+    # Variables d'environnement (utiles pour la configuration)
+    environment:
+      - DATA_FILE=/app/data/capteur_temp.csv
+      - POLLUTION_THRESHOLD=35
+      - LOG_LEVEL=INFO
+
+    # Commande par défaut : exécuter le script principal
+    # (peut être remplacée par le cron job si besoin)
+    command: >
+      python process_sensor_data.py $$DATA_FILE
+
+    # Étiquettes pour l'identification
+    labels:
+      - "app=kaikai-sensor-analysis"
+      - "team=data-devops"

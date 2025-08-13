@@ -1,0 +1,111 @@
+# playbook: deploy_sensor_analysis.yml
+# Objectif : Déployer le pipeline d'analyse de capteurs sur un serveur Ubuntu
+
+- name: 🚀 Déploiement du système d'analyse de capteurs IoT - Kaikai
+  hosts: sensor_servers
+  become: yes
+  vars:
+    app_dir: /opt/kaikai-sensor-analysis
+    image_name: registry.gitlab.com/ton-username/kaikai-sensor-analysis:latest
+    container_name: sensor-analysis
+    data_volume: /data/sensor-csv
+    timezone: Africa/Dakar
+
+  tasks:
+    - name: 📦 Mise à jour du cache APT
+      apt:
+        update_cache: yes
+        upgrade: no
+
+    - name: 🛠️ Installation des dépendances système
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+        state: present
+
+    - name: 🔐 Ajout de la clé GPG de Docker
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /tmp/docker.gpg
+      args:
+        creates: /tmp/docker.gpg
+      register: docker_gpg
+
+    - name: 🔑 Installer la clé GPG dans le système
+      command: apt-key add /tmp/docker.gpg
+      args:
+        creates: /etc/apt/trusted.gpg.d/docker.gpg
+      when: docker_gpg is not failed
+
+    - name: 🐳 Ajout du dépôt Docker
+      ansible.builtin.lineinfile:
+        path: /etc/apt/sources.list.d/docker.list
+        line: "deb [arch=amd64] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable"
+        create: yes
+      register: docker_repo
+
+    - name: 📦 Installation de Docker
+      apt:
+        name: docker-ce
+        state: present
+      when: docker_repo is changed or "'docker-ce' not in ansible_facts.packages"
+
+    - name: 🐳 Ajout de l'utilisateur au groupe docker
+      user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: yes
+
+    - name: 📁 Création du répertoire de l'application
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: 📁 Création du répertoire de données (montage CSV)
+      file:
+        path: "{{ data_volume }}"
+        state: directory
+        mode: '0755'
+
+    - name: 📄 Copie du docker-compose.yml
+      copy:
+        src: docker-compose.yml
+        dest: "{{ app_dir }}/docker-compose.yml"
+        mode: '0644'
+
+    - name: 🐳 Lancement du conteneur avec Docker Compose
+      community.docker.docker_compose_v2:
+        project_src: "{{ app_dir }}"
+        state: present
+        pull: yes
+      notify: restart_container
+
+    - name: 🕒 Configuration du cron job pour exécution quotidienne
+      ansible.builtin.cron:
+        name: "Lancer l'analyse quotidienne de qualité de l'air"
+        minute: "0"
+        hour: "6"
+        user: root
+        job: >
+          docker run --rm
+          -v {{ data_volume }}:/app/data
+          {{ image_name }}
+          python process_sensor_data.py /app/data/capteur_temp.csv
+        state: present
+
+    - name: 🕐 Synchronisation du fuseau horaire
+      timezone:
+        name: "{{ timezone }}"
+
+  handlers:
+    - name: restart_container
+      community.docker.docker_compose_v2:
+        project_src: "{{ app_dir }}"
+        state: present
+        build: no
+        recreate: always

@@ -1,0 +1,37 @@
+version: '3.8'
+
+services:
+  sensor-analysis:
+    # Construit l'image à partir du Dockerfile dans le répertoire courant
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    # Nom du conteneur
+    container_name: kaikai-sensor-analysis
+
+    # Montage du volume : lie le dossier local 'data' au dossier '/app/data' dans le conteneur
+    volumes:
+      - ./data:/app/data
+
+    # Variables d'environnement
+    environment:
+      - DATA_FILE=/app/data/capteur_temp.csv
+      - POLLUTION_THRESHOLD=35
+      - PROCESSING_MODE=full
+
+    # Commande d'exécution (remplace le CMD du Dockerfile si présent)
+    command: >
+      sh -c "python process_sensor_data.py $$DATA_FILE"
+
+    # Redirige les logs vers la sortie standard
+    tty: true
+    stdin_open: true
+
+    # Redémarrage automatique en cas de panne
+    restart: unless-stopped
+
+    # Étiquettes optionnelles
+    labels:
+      - "application=kaikai-air-quality"
+      - "team=data-devops"

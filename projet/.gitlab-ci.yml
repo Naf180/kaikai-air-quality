@@ -1,0 +1,67 @@
+stages:
+  - test
+  - build_docker_image
+
+# Configuration par défaut
+default:
+  image: python:3.10-slim
+
+variables:
+  DOCKER_IMAGE: $CI_REGISTRY_IMAGE:latest
+  # Ex: registry.gitlab.com/ton-groupe/kaikai-sensor-analysis:latest
+
+# Cache pour les dépendances Python
+cache:
+  paths:
+    - .pip-cache/
+
+# --- Étape 1 : Tests et packaging logique (pour Python) ---
+run unit tests and package:
+  stage: test
+  inherit:
+    default: true
+    variables: true
+  before_script:
+    - pip install --cache-dir .pip-cache --upgrade pip
+    - pip install --cache-dir .pip-cache pandas numpy pytest
+  script:
+    # Exécuter les tests unitaires
+    - python -m pytest tests/test_sensor_data.py -v --junitxml=test-results.xml
+    # Simuler un "packaging" : copier les fichiers nécessaires
+    - mkdir -p package/
+    - cp process_sensor_data.py package/
+    - cp requirements.txt package/
+    - cp Dockerfile package/
+    - echo "📦 Empaquetage terminé : package/"
+  artifacts:
+    paths:
+      - package/
+      - test-results.xml
+    reports:
+      junit: test-results.xml
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"
+
+# --- Étape 2 : Construire et pousser l'image Docker ---
+build docker image:
+  image: docker:latest
+  stage: build_docker_image
+  inherit:
+    default: false
+    variables: false
+  services:
+    - docker:dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - cd package
+    - docker build -t $DOCKER_IMAGE .
+    - docker push $DOCKER_IMAGE
+    # Optionnel : sauvegarder l'image en tar pour audit
+    - docker save $DOCKER_IMAGE > ../kaikai-sensor-analysis.tar
+  artifacts:
+    paths:
+      - kaikai-sensor-analysis.tar
+  rules:
+    - if: $CI_COMMIT_REF_NAME == "main"
+  when: manual  # Déclenchement manuel pour le build Docker
